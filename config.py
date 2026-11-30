@@ -210,6 +210,8 @@ class BrainConfig:
     reasoning_max_tokens: int = field(default_factory=lambda: _i("REASONING_MAX_TOKENS", 1200))
     profile_path: str = field(default_factory=lambda: _s("PROFILE_PATH", "profile/profile.md"))
     knowledge_dir: str = field(default_factory=lambda: _s("KNOWLEDGE_DIR", "knowledge"))
+    # Mood reading + pattern learning, fed back into every reply.
+    insights_enabled: bool = field(default_factory=lambda: _b("INSIGHTS_ENABLED", True))
 
 
 @dataclass(frozen=True)

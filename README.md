@@ -23,6 +23,27 @@ are. Runs on your laptop.
 | "From now on, call me boss" | saved as a standing rule she always follows |
 | anything else | conversation, opinions, discussing your projects |
 
+### She learns your patterns
+
+Every time you talk to her, `insights/` records how you said it, not just what. It keeps
+only derived numbers, never the audio:
+
+- **Mood** comes from your words (English and Hinglish) and your voice: loudness, speed,
+  pauses and pitch. Voice is compared to *your own* normal, not anyone else's.
+- **Patterns** come from small models trained on your own history:
+  - when each topic tends to come up (a naive-Bayes "what you usually want now");
+  - days and times your mood is off;
+  - topics that stress you or lift you;
+  - what's newly on your mind, and what you've stopped mentioning;
+  - late nights.
+- **Feedback loop:** what you say right after her reply ("no, too long" or "perfect")
+  scores that reply. She learns which way of answering works for you, including when
+  you're stressed.
+
+All of it goes back into her prompt every turn. She adjusts her tone from it and mentions
+a pattern only when it helps. Ask "how have I been lately?" or "what have you noticed
+about me?". "Forget my mood history" wipes it. To turn it off, set `INSIGHTS_ENABLED=false`.
+
 ### Making her yours
 
 - **Profile:** copy `profile/profile.example.md` to `profile/profile.md` and fill it in. She reads it on every turn; edits apply instantly.

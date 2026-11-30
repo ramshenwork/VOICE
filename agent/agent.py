@@ -53,16 +53,20 @@ class Agent:
 
     `on_turn(role, text)` is called for each finished user / assistant turn;
     the pipeline uses it to persist the conversation across restarts.
+    `on_reply(user_text, reply)` runs once per finished turn (the pattern
+    learner records each exchange through it).
     """
 
     def __init__(self, config, registry, state: ConversationState | None = None,
                  system_prompt: Union[str, Callable[[], str]] = SYSTEM_PROMPT,
-                 on_turn: Callable[[str, str], None] | None = None):
+                 on_turn: Callable[[str, str], None] | None = None,
+                 on_reply: Callable[[str, "AgentReply"], None] | None = None):
         self.cfg = config
         self.registry = registry
         self.state = state or ConversationState()
         self.system_prompt = system_prompt
         self.on_turn = on_turn
+        self.on_reply = on_reply
         self._llm = None
 
     def _system(self) -> str:
@@ -111,7 +115,13 @@ class Agent:
 
         def finish(text: str, error: str = "") -> AgentReply:
             self._log("assistant", text)
-            return AgentReply(text, used, time.perf_counter() - t0, error)
+            reply = AgentReply(text, used, time.perf_counter() - t0, error)
+            if self.on_reply:
+                try:
+                    self.on_reply(user_text, reply)
+                except Exception:  # learning must never break a reply
+                    logger.exception("on_reply hook failed")
+            return reply
 
         for round_index in range(self.cfg.max_tool_rounds + 1):
             last_round = round_index == self.cfg.max_tool_rounds

@@ -101,6 +101,9 @@ passwords, card numbers or one-time codes.
 - preferences: when they correct how you behave or set a lasting rule ("from now on", \
 "always", "never", "don't do that again", "too long"), you MUST call preferences with \
 action "add", then follow it from then on.
+- insights: when they ask how they've been lately, what you've noticed about them, or \
+their habits and routine. Use what it learned the way a close friend would ("you've had \
+a rough few days"), never like a report.
 - You can call several tools in one go when a question needs them.
 - Answer general knowledge and discussion yourself, without tools.
 - Never invent a tool result. If a tool fails, say briefly that you couldn't get it and why.
@@ -145,7 +148,7 @@ Standing rules {address} has set for you. Follow these over your defaults:
 
 def build_system_prompt(assistant_cfg, tools_cfg, memories: list[dict],
                         now: datetime | None = None, profile: str = "",
-                        rules: list[dict] | None = None) -> str:
+                        rules: list[dict] | None = None, insights: str = "") -> str:
     if now is None:
         try:
             now = datetime.now(ZoneInfo(assistant_cfg.timezone))
@@ -165,6 +168,8 @@ def build_system_prompt(assistant_cfg, tools_cfg, memories: list[dict],
     if memories:
         facts = "\n".join(f"- {m['fact']}" for m in memories)
         parts.append(MEMORY_HEADER.format(address=assistant_cfg.address, facts=facts))
+    if insights:
+        parts.append(insights)
     return "\n".join(parts)
 
 

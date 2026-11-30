@@ -22,11 +22,13 @@ from agent.state import ConversationState
 from brain.knowledge import KnowledgeBase
 from brain.profile import Profile
 from config import Config, load_config
+from insights import InsightEngine
 from memory.store import MemoryStore
 from processor.input_processor import InputProcessor
 from stt.engine import STTEngine
 from tools.base import ToolRegistry
 from tools.brain import CalculatorTool, DatesTool, KnowledgeTool, ThinkTool
+from tools.insights import InsightsTool
 from tools.memory import MemoryTool, NotesTool, PreferencesTool
 from tools.personal_data import LogExpenseTool, PersonalDataTool
 from tools.weather import WeatherTool
@@ -60,6 +62,8 @@ class Pipeline:
         self.memory = MemoryStore(self.cfg.db_path())
         self.profile = Profile(self.cfg.path(self.cfg.brain.profile_path))
         self.knowledge = KnowledgeBase(self.cfg.path(self.cfg.brain.knowledge_dir))
+        self.insights = (InsightEngine(self.cfg.db_path(), self.cfg.assistant.timezone)
+                         if self.cfg.brain.insights_enabled else None)
         expenses = PersonalDataTool(self.cfg.tools, self.cfg.db_path())
         self.registry = ToolRegistry([
             WeatherTool(self.cfg.tools),
@@ -73,6 +77,7 @@ class Pipeline:
             KnowledgeTool(self.knowledge),
             ThinkTool(self.cfg.llm, self.cfg.brain.reasoning_model, context=self.user_context,
                       max_tokens=self.cfg.brain.reasoning_max_tokens),
+            *([InsightsTool(self.insights)] if self.insights else []),
         ])
         self.state = ConversationState()
         self.agent = self.make_agent(self.state, restore=True)
@@ -82,7 +87,9 @@ class Pipeline:
         return build_system_prompt(
             self.cfg.assistant, self.cfg.tools,
             self.memory.memories(self.cfg.assistant.memory_in_prompt),
-            profile=self.profile.text(), rules=self.memory.rules())
+            profile=self.profile.text(), rules=self.memory.rules(),
+            insights=self.insights.prompt_block(self.cfg.assistant.address)
+            if self.insights else "")
 
     def user_context(self) -> str:
         """What the deep-reasoning model gets to know about the user."""
@@ -100,13 +107,16 @@ class Pipeline:
             parts.append("User's standing rules:\n" + "\n".join(f"- {x['rule']}" for x in r))
         if (m := self.memory.memories(self.cfg.assistant.memory_in_prompt)):
             parts.append("Known facts:\n" + "\n".join(f"- {x['fact']}" for x in m))
+        if self.insights and (i := self.insights.prompt_block(self.cfg.assistant.address)):
+            parts.append(i.strip())
         return "\n\n".join(parts)
 
     def make_agent(self, state: ConversationState, restore: bool = False) -> Agent:
         """One agent per conversation (the web server makes one per socket);
         all of them share the same memory, notes and tools."""
         agent = Agent(self.cfg.llm, self.registry, state,
-                      system_prompt=self.system_prompt, on_turn=self.memory.log_turn)
+                      system_prompt=self.system_prompt, on_turn=self.memory.log_turn,
+                      on_reply=self.insights.record if self.insights else None)
         if restore:
             agent.restore(self.memory.recent_turns(self.cfg.assistant.restore_turns))
         return agent
@@ -136,6 +146,8 @@ class Pipeline:
         if not processed.should_respond:
             logger.info("input discarded: %s (%r)", processed.reason, processed.raw_text)
             return None, processed.reason
+        if self.insights:
+            self.insights.observe_voice(audio, sample_rate, transcription)
         return processed.text, "ok"
 
     def handle_utterance(self, audio, sample_rate: int = 16000):
@@ -157,6 +169,8 @@ class Pipeline:
         if not processed.should_respond:
             logger.info("input discarded: %s (%r)", processed.reason, processed.raw_text)
             return None, processed.reason
+        if self.insights:
+            self.insights.observe_voice(audio, sample_rate, transcription)
 
         t_agent = time.perf_counter()
         reply = self.agent.respond(processed.text)
