@@ -170,6 +170,7 @@
     <button id="mic">Start listening</button>
     <input id="typed" placeholder="or type a message" autocomplete="off">
     <button class="ghost" id="clear">Clear</button>
+    <button class="ghost" id="signout" title="Sign out">Sign out</button>
   </div>
 
 </div>
@@ -310,7 +311,10 @@ function connect(){
   ws.binaryType = 'arraybuffer';
 
   ws.onopen = () => setState('Listening', 'on', 'connected');
-  ws.onclose = () => { if(listening) setState('Disconnected', 'err', 'reconnecting'); };
+  ws.onclose = () => {
+    checkSession();
+    if(listening) setState('Disconnected', 'err', 'reconnecting');
+  };
   ws.onerror = () => setState('Connection failed', 'err', 'check the server');
 
   ws.onmessage = ev => {
@@ -430,6 +434,7 @@ typed.addEventListener('keydown', async e => {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ text, speak: true })
     });
+    if(r.status === 401){ location.replace('/login'); return; }
     const data = await r.json();
     addTurn('agent', data.text, data.tools_used, !!data.error);
     subEl.textContent = data.latency_s + 's';
@@ -444,6 +449,18 @@ typed.addEventListener('keydown', async e => {
   }
   setState(listening ? 'Listening' : 'Not listening', listening ? 'on' : '');
 });
+
+/* ---------- login session ---------- */
+async function checkSession(){
+  try{
+    const r = await fetch('/api/me', {cache:'no-store'});
+    if(r.status === 401) location.replace('/login');
+  }catch(_){}
+}
+el('signout').onclick = async () => {
+  try{ await fetch('/api/logout', {method:'POST'}); }catch(_){}
+  location.replace('/login');
+};
 
 el('clear').onclick = async () => {
   logEl.innerHTML = '<p class="empty"><strong>Cleared.</strong> Start again whenever you like.</p>';

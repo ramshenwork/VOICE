@@ -152,6 +152,13 @@ class ServerConfig:
     host: str = field(default_factory=lambda: _s("HOST", "0.0.0.0"))
     port: int = field(default_factory=lambda: _i("PORT", 8000))
     cors_origins: str = field(default_factory=lambda: _s("CORS_ORIGINS", "*"))
+    # Login for the web version. Make the hash with: python -m server.auth
+    # With neither set, only this machine (localhost) can open the web page.
+    web_password_hash: str = field(default_factory=lambda: _s("WEB_PASSWORD_HASH", ""))
+    web_password: str = field(default_factory=lambda: _s("WEB_PASSWORD", ""))
+    # Key that signs login cookies. Empty -> random, saved in data/session_key.
+    session_secret: str = field(default_factory=lambda: _s("SESSION_SECRET", ""))
+    session_days: int = field(default_factory=lambda: _i("SESSION_DAYS", 30))
 
 
 # --------------------------------------------------------------------------

@@ -28,9 +28,9 @@ import struct
 from pathlib import Path
 
 import numpy as np
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from agent.agent import AgentReply
@@ -38,6 +38,7 @@ from agent.state import ConversationState
 from audio.output import pcm16_to_float
 from config import load_config
 from pipeline import Pipeline, setup_logging
+from server.auth import COOKIE, Auth
 from vad.detector import VADController, VADEvent
 
 logger = logging.getLogger("server")
@@ -56,12 +57,75 @@ app.add_middleware(
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 pipeline: Pipeline | None = None
 
+auth = Auth(password_hash=cfg.server.web_password_hash, password=cfg.server.web_password,
+            secret=cfg.server.session_secret,
+            secret_file=cfg.db_path().parent / "session_key",
+            session_days=cfg.server.session_days)
+
+# Reachable without logging in. Everything else needs a session.
+PUBLIC = {"/login", "/api/login", "/health", "/favicon.ico"}
+
+
+def client_ip(request) -> str:
+    """For lockouts. Behind a proxy (Render etc.) the real client is the last
+    address the proxy appended; anything before it is client-controlled."""
+    fwd = request.headers.get("x-forwarded-for", "")
+    if fwd:
+        return fwd.split(",")[-1].strip()
+    return request.client.host if request.client else ""
+
+
+def direct_host(request) -> str:
+    """The connecting address, but only if no proxy sits in between: a proxied
+    request must never pass as 'from this machine'."""
+    if request.headers.get("x-forwarded-for") or request.headers.get("forwarded"):
+        return ""
+    return request.client.host if request.client else ""
+
+
+def same_origin(request) -> bool:
+    origin = request.headers.get("origin")
+    if not origin:
+        return True  # same-origin GETs and non-browser clients send none
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
+    return origin.split("://", 1)[-1].rstrip("/") == host
+
+
+def is_https(request) -> bool:
+    return (request.url.scheme == "https"
+            or request.headers.get("x-forwarded-proto", "").split(",")[0].strip() == "https")
+
+
+def authorised(request) -> bool:
+    return auth.allowed(request.cookies.get(COOKIE), direct_host(request))
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    path = request.url.path
+    if request.method not in ("GET", "HEAD", "OPTIONS") and not same_origin(request):
+        return JSONResponse({"error": "cross-site request refused"}, status_code=403)
+    if path not in PUBLIC and not authorised(request):
+        if path.startswith("/api/"):
+            return JSONResponse({"error": "login required"}, status_code=401)
+        return RedirectResponse("/login", status_code=303)
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    if path.startswith("/api/") or path == "/":
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
 
 @app.on_event("startup")
 async def startup() -> None:
     global pipeline
     pipeline = Pipeline(cfg)
     await asyncio.get_running_loop().run_in_executor(None, pipeline.warmup)
+    if not auth.enabled:
+        logger.warning("no WEB_PASSWORD_HASH set: the web page only works from this machine "
+                       "(localhost). Run `python -m server.auth` to set a password.")
     logger.info("server ready on %s:%d", cfg.server.host, cfg.server.port)
 
 
@@ -89,8 +153,54 @@ async def index():
     return FileResponse(WEB_DIR / "index.html")
 
 
+@app.get("/login")
+async def login_page(request: Request):
+    if auth.enabled and authorised(request):
+        return RedirectResponse("/", status_code=303)
+    return FileResponse(WEB_DIR / "login.html")
+
+
+class LoginRequest(BaseModel):
+    password: str
+
+
+@app.post("/api/login")
+async def login(req: LoginRequest, request: Request):
+    ip = client_ip(request)
+    if not auth.enabled:
+        return JSONResponse({"error": "no password set on the server; run "
+                                      "python -m server.auth"}, status_code=503)
+    if auth.locked(ip):
+        return JSONResponse({"error": "too many tries; wait 15 minutes"}, status_code=429)
+    ok = await asyncio.get_running_loop().run_in_executor(
+        None, auth.check_login, ip, req.password[:256])
+    if not ok:
+        logger.warning("failed login from %s", ip)
+        await asyncio.sleep(1.0)  # makes guessing slow
+        return JSONResponse({"error": "wrong password"}, status_code=401)
+    logger.info("login from %s", ip)
+    resp = JSONResponse({"ok": True})
+    resp.set_cookie(COOKIE, auth.issue(), max_age=auth.session_s, httponly=True,
+                    samesite="strict", secure=is_https(request), path="/")
+    return resp
+
+
+@app.post("/api/logout")
+async def logout():
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(COOKIE, path="/")
+    return resp
+
+
+@app.get("/api/me")
+async def me():
+    return {"authenticated": True, "login_enabled": auth.enabled}
+
+
 @app.get("/health")
-async def health():
+async def health(request: Request):
+    if not authorised(request):  # strangers learn only that it's up
+        return {"status": "ok" if pipeline else "starting"}
     return {
         "status": "ok" if pipeline else "starting",
         "stt": pipeline.cfg.stt.model if pipeline else None,
@@ -134,6 +244,11 @@ async def reset():
 # --------------------------------------------------------------------------
 @app.websocket("/ws")
 async def ws_voice(ws: WebSocket):
+    # Middleware doesn't cover websockets, so the same checks run here, plus
+    # an Origin check so another website can't open a socket with your cookie.
+    if not same_origin(ws) or not auth.allowed(ws.cookies.get(COOKIE), direct_host(ws)):
+        await ws.close(code=4401)
+        return
     await ws.accept()
     if pipeline is None:
         await ws.close(code=1013)

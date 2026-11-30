@@ -404,6 +404,22 @@ git init && git add . && git commit -m "voice agent"
   PortAudio and no audio device on the box.
 - WebSockets work on Render without configuration.
 
+**Login.** The web version holds your memories, moods and spending, so it's locked:
+
+```bash
+python -m server.auth        # asks for a password, prints WEB_PASSWORD_HASH=...
+```
+
+Put that line in `.env`, or in the Render dashboard. Only the salted hash is
+stored, never the password.
+
+- Signing in gives an HttpOnly, SameSite=Strict cookie that lasts 30 days
+  (`SESSION_DAYS`).
+- Five wrong tries lock that IP out for 15 minutes.
+- Requests from other websites are refused, and that includes the voice WebSocket.
+- If no password is set, the page only opens from the machine it runs on. A
+  forgotten setting therefore locks everyone out instead of opening it to the internet.
+
 Honestly: **local is the better experience.** The server exists so you can
 share a link, not because it's faster.
 

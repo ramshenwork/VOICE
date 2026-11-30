@@ -19,6 +19,7 @@ models/*
 
 # local data and logs
 data/*.db
+data/session_key
 logs/*
 !logs/.gitkeep
 *.wav
