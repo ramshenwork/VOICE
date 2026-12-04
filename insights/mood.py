@@ -3,7 +3,7 @@ Reading the user's mood from what they say and how they say it.
 
 Two independent signals, both cheap enough to run on every utterance:
 
-  text   a lexicon scorer (English + common Hinglish), with negation and
+  text   a lexicon scorer (English, common Hinglish and Telugu), with negation and
          intensifiers. Gives valence (-1 sad/angry .. +1 happy), energy
          (-1 drained .. +1 hyped) and stress (0 .. 1).
   voice  loudness, speaking rate, pause ratio and pitch from the raw audio.
@@ -59,6 +59,16 @@ LEXICON: dict[str, tuple[float, float, float]] = {
     "deadlines": (-0.2, 0.3, 0.6), "urgent": (-0.1, 0.5, 0.6), "late": (-0.2, 0.3, 0.4),
     "overwhelmed": (-0.6, 0.2, 0.9), "busy": (-0.1, 0.3, 0.5), "pressure": (-0.4, 0.3, 0.8),
     "hurry": (-0.1, 0.5, 0.5), "panic": (-0.6, 0.7, 0.9), "rush": (-0.1, 0.5, 0.5),
+    # Telugu (romanised, as Whisper or typing gives it)
+    "bagundi": (0.6, 0.2, 0), "keka": (0.8, 0.6, 0), "adhurs": (0.8, 0.6, 0),
+    "santosham": (0.8, 0.3, 0), "baaledu": (-0.5, -0.1, 0.2), "baledu": (-0.5, -0.1, 0.2),
+    "chiraku": (-0.6, 0.4, 0.5), "kopam": (-0.8, 0.7, 0.6), "badha": (-0.7, -0.3, 0.3),
+    "alasata": (-0.3, -0.8, 0.2), "alasipoyanu": (-0.4, -0.9, 0.3), "bayam": (-0.5, 0.3, 0.8),
+    "dobbindi": (-0.6, 0.2, 0.5), "worst-ga": (-0.8, 0.3, 0.4),
+    # harsh self-talk / comparison: early signs he's having a rough time
+    "behind": (-0.3, -0.1, 0.4), "hopeless": (-0.8, -0.5, 0.5), "worthless": (-0.9, -0.4, 0.4),
+    "loser": (-0.8, -0.2, 0.4), "failure": (-0.8, -0.2, 0.5), "useless": (-0.7, -0.2, 0.3),
+    "pathetic": (-0.8, 0.0, 0.4), "jealous": (-0.5, 0.3, 0.5),
     # emoji
     "😀": (0.7, 0.5, 0), "😂": (0.6, 0.6, 0), "😍": (0.8, 0.5, 0), "😊": (0.6, 0.1, 0),
     "🔥": (0.6, 0.7, 0), "😢": (-0.7, -0.3, 0.2), "😭": (-0.6, 0.2, 0.4), "😡": (-0.8, 0.7, 0.6),
@@ -69,7 +79,7 @@ NEGATORS = {"not", "no", "never", "dont", "don't", "isnt", "isn't", "wasnt", "wa
             "nahi", "nahin", "na", "hardly", "barely", "aint", "ain't", "cant", "can't"}
 INTENSIFIERS = {"very": 1.5, "so": 1.4, "really": 1.4, "super": 1.6, "extremely": 1.8,
                 "too": 1.3, "totally": 1.4, "bahut": 1.5, "bohot": 1.5, "kitna": 1.3,
-                "damn": 1.3, "fucking": 1.6, "bloody": 1.4}
+                "damn": 1.3, "fucking": 1.6, "bloody": 1.4, "chala": 1.5, "mari": 1.3}
 
 
 @dataclass

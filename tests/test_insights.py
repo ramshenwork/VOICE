@@ -49,6 +49,12 @@ def test_negation_and_hinglish():
     assert text_mood("aaj mast din tha").valence > 0.3
 
 
+def test_telugu_and_self_talk():
+    assert text_mood("chala alasipoyanu ra").energy < -0.5
+    assert text_mood("aaj keka undi").valence > 0.5
+    assert text_mood("I feel like such a failure, everyone is ahead").valence < -0.4
+
+
 def test_labels():
     assert label(0, 0, 0.7) == "stressed"
     assert label(-0.6, 0.5, 0.2) == "frustrated"
