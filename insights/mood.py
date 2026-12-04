@@ -66,7 +66,7 @@ LEXICON: dict[str, tuple[float, float, float]] = {
     "alasata": (-0.3, -0.8, 0.2), "alasipoyanu": (-0.4, -0.9, 0.3), "bayam": (-0.5, 0.3, 0.8),
     "dobbindi": (-0.6, 0.2, 0.5), "worst-ga": (-0.8, 0.3, 0.4),
     # harsh self-talk / comparison: early signs he's having a rough time
-    "behind": (-0.3, -0.1, 0.4), "hopeless": (-0.8, -0.5, 0.5), "worthless": (-0.9, -0.4, 0.4),
+    "behind": (-0.5, -0.2, 0.6), "hopeless": (-0.8, -0.5, 0.5), "worthless": (-0.9, -0.4, 0.4),
     "loser": (-0.8, -0.2, 0.4), "failure": (-0.8, -0.2, 0.5), "useless": (-0.7, -0.2, 0.3),
     "pathetic": (-0.8, 0.0, 0.4), "jealous": (-0.5, 0.3, 0.5),
     # emoji
@@ -194,6 +194,8 @@ def label(valence: float, energy: float, stress: float) -> str:
         return "stressed"
     if valence <= -0.45 and energy >= 0.3:
         return "frustrated"
+    if energy <= -0.6 and valence > -0.65:  # drained more than down
+        return "tired"
     if valence <= -0.35:
         return "low"
     if energy <= -0.45:

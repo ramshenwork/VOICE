@@ -126,6 +126,9 @@ class LLMConfig:
     model: str = field(default_factory=lambda: _s("LLM_MODEL", "claude-sonnet-4-5"))
     api_key: str = field(default_factory=lambda: _s("LLM_API_KEY", ""))
     base_url: str = field(default_factory=lambda: _s("LLM_BASE_URL", ""))
+    # Extra JSON sent with each request to OpenAI-compatible servers, e.g. to
+    # turn off Qwen3's thinking: {"chat_template_kwargs": {"enable_thinking": false}}
+    extra_body: str = field(default_factory=lambda: _s("LLM_EXTRA_BODY", ""))
     max_tokens: int = field(default_factory=lambda: _i("LLM_MAX_TOKENS", 400))
     temperature: float = field(default_factory=lambda: _f("LLM_TEMPERATURE", 0.4))
     max_tool_rounds: int = field(default_factory=lambda: _i("LLM_MAX_TOOL_ROUNDS", 5))
@@ -219,6 +222,9 @@ class BrainConfig:
     knowledge_dir: str = field(default_factory=lambda: _s("KNOWLEDGE_DIR", "knowledge"))
     # Mood reading + pattern learning, fed back into every reply.
     insights_enabled: bool = field(default_factory=lambda: _b("INSIGHTS_ENABLED", True))
+    # Save each exchange (what the model saw + replied + how you reacted) as
+    # future fine-tuning data. Local only; export with `python -m training export`.
+    training_collect: bool = field(default_factory=lambda: _b("TRAINING_COLLECT", True))
 
 
 @dataclass(frozen=True)

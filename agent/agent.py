@@ -67,6 +67,7 @@ class Agent:
         self.system_prompt = system_prompt
         self.on_turn = on_turn
         self.on_reply = on_reply
+        self.last_system = ""
         self._llm = None
 
     def _system(self) -> str:
@@ -112,6 +113,7 @@ class Agent:
         used: list[str] = []
         spoken: list[str] = []
         system = self._system()
+        self.last_system = system
 
         def finish(text: str, error: str = "") -> AgentReply:
             self._log("assistant", text)
@@ -181,6 +183,18 @@ class Agent:
         self.state.add_assistant(text)
         yield text
         yield finish(text, "tool_loop_exhausted")
+
+    def trace(self) -> dict:
+        """What the model saw on the last turn, in OpenAI chat format (system
+        prompt, recent conversation, tool calls and results). Used to build
+        fine-tuning examples from real conversations."""
+        from .llm import OpenAILLM
+        return {"system": self.last_system,
+                "messages": [OpenAILLM._to_openai(m) for m in self.state.messages()],
+                "tools": [{"type": "function",
+                           "function": {"name": t["name"], "description": t["description"],
+                                        "parameters": t["input_schema"]}}
+                          for t in self.registry.specs()]}
 
     def restore(self, turns: list[dict]) -> None:
         """Seed history with plain turns from a previous session."""

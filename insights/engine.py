@@ -61,8 +61,9 @@ CREATE TABLE IF NOT EXISTS insights (
 
 CORRECTION = re.compile(
     r"^\W*(no\b|nope|wrong|that'?s not|not what i|i said|i asked|you didn'?t|listen|"
-    r"too long|shorter|stop|what\?|huh)|\b(too long|not what i (asked|meant)|you'?re wrong|"
-    r"that'?s wrong|not helpful|useless)\b", re.IGNORECASE)
+    r"too long|shorter|stop|what\?|huh|not like that|almost there|see previous|try again|"
+    r"redo)|\b(too long|not what i (asked|meant)|you'?re wrong|that'?s wrong|not helpful|"
+    r"useless|not like that|that'?s not it|see previous)\b", re.IGNORECASE)
 PRAISE = re.compile(r"\b(thanks|thank you|perfect|great|nice|exactly|love it|awesome|"
                     r"good job|well done|that helps|helpful|shukriya|mast)\b", re.IGNORECASE)
 

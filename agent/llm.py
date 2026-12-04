@@ -156,6 +156,48 @@ class AnthropicLLM(BaseLLM):
 # --------------------------------------------------------------------------
 # OpenAI-compatible (OpenAI, Groq, Together, LM Studio, vLLM...)
 # --------------------------------------------------------------------------
+class ThinkFilter:
+    """Open "thinking" models (Qwen3, DeepSeek-R1...) write private reasoning
+    inside <think>...</think> before answering. It must never be spoken, so
+    it's removed from the stream as it arrives (tags can be split across
+    chunks)."""
+
+    OPEN, CLOSE = "<think>", "</think>"
+
+    def __init__(self):
+        self.inside = False
+        self.buf = ""
+
+    def feed(self, chunk: str) -> str:
+        self.buf += chunk
+        out = []
+        while self.buf:
+            tag = self.CLOSE if self.inside else self.OPEN
+            i = self.buf.find(tag)
+            if i >= 0:
+                if not self.inside:
+                    out.append(self.buf[:i])
+                self.buf = self.buf[i + len(tag):]
+                self.inside = not self.inside
+                continue
+            # keep a possible partial tag at the end for the next chunk
+            keep = next((k for k in range(len(tag) - 1, 0, -1) if self.buf.endswith(tag[:k])), 0)
+            if not self.inside:
+                out.append(self.buf[:len(self.buf) - keep])
+            self.buf = self.buf[len(self.buf) - keep:] if keep else ""
+            break
+        return "".join(out)
+
+    def flush(self) -> str:
+        rest, self.buf = ("" if self.inside else self.buf), ""
+        return rest
+
+
+def strip_think(text: str) -> str:
+    f = ThinkFilter()
+    return (f.feed(text or "") + f.flush()).strip()
+
+
 class OpenAILLM(BaseLLM):
     def __init__(self, cfg):
         self.cfg = cfg
@@ -179,6 +221,10 @@ class OpenAILLM(BaseLLM):
             temperature=self.cfg.temperature,
             messages=payload,
         )
+        extra = getattr(self.cfg, "extra_body", "")
+        if extra:
+            # e.g. {"chat_template_kwargs": {"enable_thinking": false}} for Qwen3
+            kwargs["extra_body"] = json.loads(extra) if isinstance(extra, str) else extra
         if tools:
             kwargs["tools"] = [{
                 "type": "function",
@@ -190,6 +236,7 @@ class OpenAILLM(BaseLLM):
     def stream(self, system, messages, tools=None):
         text_parts: list[str] = []
         pending: dict[int, dict] = {}
+        think = ThinkFilter()
         try:
             for chunk in self._client.chat.completions.create(
                     stream=True, **self._kwargs(system, messages, tools)):
@@ -197,8 +244,10 @@ class OpenAILLM(BaseLLM):
                     continue
                 delta = chunk.choices[0].delta
                 if delta.content:
-                    text_parts.append(delta.content)
-                    yield delta.content
+                    visible = think.feed(delta.content)
+                    if visible:
+                        text_parts.append(visible)
+                        yield visible
                 for tc in (delta.tool_calls or []):
                     slot = pending.setdefault(tc.index, {"id": "", "name": "", "args": ""})
                     if tc.id:
@@ -210,6 +259,10 @@ class OpenAILLM(BaseLLM):
         except Exception as exc:
             raise LLMError(f"OpenAI request failed: {exc}") from exc
 
+        tail = think.flush()
+        if tail:
+            text_parts.append(tail)
+            yield tail
         calls = []
         for i in sorted(pending):
             slot = pending[i]
@@ -235,7 +288,7 @@ class OpenAILLM(BaseLLM):
             except json.JSONDecodeError:
                 args = {}
             calls.append(ToolCall(id=tc.id, name=tc.function.name, arguments=args))
-        return LLMResponse(text=(msg.content or "").strip(), tool_calls=calls)
+        return LLMResponse(text=strip_think(msg.content or ""), tool_calls=calls)
 
     @staticmethod
     def _to_openai(m: dict) -> dict:

@@ -44,6 +44,11 @@ All of it goes back into her prompt every turn. She adjusts her tone from it and
 a pattern only when it helps. Ask "how have I been lately?" or "what have you noticed
 about me?". "Forget my mood history" wipes it. To turn it off, set `INSIGHTS_ENABLED=false`.
 
+Every exchange is also kept, locally, as future **fine-tuning data**: what the
+model saw, what she said and how you reacted. Export it with
+`python -m training export`. To run her on an open model on this Mac (Qwen3 via
+MLX, no API key) and fine-tune it on your style, see `training/README.md`.
+
 ### Making her yours
 
 - **Profile:** copy `profile/profile.example.md` to `profile/profile.md` and fill it in. She reads it on every turn; edits apply instantly.

@@ -29,6 +29,7 @@ from stt.engine import STTEngine
 from tools.base import ToolRegistry
 from tools.brain import CalculatorTool, DatesTool, KnowledgeTool, ThinkTool
 from tools.insights import InsightsTool
+from training import TrainingCollector
 from tools.memory import MemoryTool, NotesTool, PreferencesTool
 from tools.personal_data import LogExpenseTool, PersonalDataTool
 from tools.weather import WeatherTool
@@ -64,6 +65,8 @@ class Pipeline:
         self.knowledge = KnowledgeBase(self.cfg.path(self.cfg.brain.knowledge_dir))
         self.insights = (InsightEngine(self.cfg.db_path(), self.cfg.assistant.timezone)
                          if self.cfg.brain.insights_enabled else None)
+        self.collector = (TrainingCollector(self.cfg.db_path())
+                          if self.cfg.brain.training_collect else None)
         expenses = PersonalDataTool(self.cfg.tools, self.cfg.db_path())
         self.registry = ToolRegistry([
             WeatherTool(self.cfg.tools),
@@ -115,8 +118,16 @@ class Pipeline:
         """One agent per conversation (the web server makes one per socket);
         all of them share the same memory, notes and tools."""
         agent = Agent(self.cfg.llm, self.registry, state,
-                      system_prompt=self.system_prompt, on_turn=self.memory.log_turn,
-                      on_reply=self.insights.record if self.insights else None)
+                      system_prompt=self.system_prompt, on_turn=self.memory.log_turn)
+
+        def after_reply(user_text, reply):
+            # Learning loop: mood/patterns, and fine-tuning data.
+            if self.insights:
+                self.insights.record(user_text, reply)
+            if self.collector:
+                self.collector.record(agent.trace(), user_text, reply,
+                                      session=agent.state.session_id)
+        agent.on_reply = after_reply
         if restore:
             agent.restore(self.memory.recent_turns(self.cfg.assistant.restore_turns))
         return agent

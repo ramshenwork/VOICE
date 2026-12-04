@@ -20,6 +20,7 @@ models/*
 # local data and logs
 data/*.db
 data/session_key
+data/training/
 logs/*
 !logs/.gitkeep
 *.wav
@@ -34,5 +35,7 @@ knowledge/*
 
 # cloned voice: separate env and the (personal) sample
 .venv-voice/
+.venv-mlx/
+adapters/
 voice/*
 !voice/README.md
