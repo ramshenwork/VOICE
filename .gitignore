@@ -21,6 +21,7 @@ models/*
 data/*.db
 data/session_key
 data/training/
+data/lens/
 logs/*
 !logs/.gitkeep
 *.wav

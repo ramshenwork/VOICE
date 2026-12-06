@@ -228,6 +228,21 @@ class BrainConfig:
 
 
 @dataclass(frozen=True)
+class LensConfig:
+    """The ride "lens": a phone (later an ESP32 cam) streaming camera, GPS and
+    motion sensors to Riya. Bike numbers feed the physics; check them against
+    your manual and measure the width yourself (mirror tip to mirror tip)."""
+    folder: str = field(default_factory=lambda: _s("LENS_DIR", "data/lens"))
+    frame_every_s: float = field(default_factory=lambda: _f("LENS_FRAME_EVERY_S", 2.0))
+    max_frames_per_ride: int = field(default_factory=lambda: _i("LENS_MAX_FRAMES", 900))
+    vision_model: str = field(default_factory=lambda: _s("VISION_MODEL", ""))
+    bike_name: str = field(default_factory=lambda: _s("BIKE_NAME", "Royal Enfield Continental GT 650"))
+    bike_kerb_kg: float = field(default_factory=lambda: _f("BIKE_KERB_KG", 211.0))
+    bike_tank_l: float = field(default_factory=lambda: _f("BIKE_TANK_L", 12.5))
+    rider_kg: float = field(default_factory=lambda: _f("RIDER_KG", 75.0))
+
+
+@dataclass(frozen=True)
 class Config:
     assistant: AssistantConfig = field(default_factory=AssistantConfig)
     wake: WakeConfig = field(default_factory=WakeConfig)
@@ -239,6 +254,7 @@ class Config:
     llm: LLMConfig = field(default_factory=LLMConfig)
     tools: ToolsConfig = field(default_factory=ToolsConfig)
     server: ServerConfig = field(default_factory=ServerConfig)
+    lens: LensConfig = field(default_factory=LensConfig)
     log_level: str = field(default_factory=lambda: _s("LOG_LEVEL", "INFO"))
     root: Path = ROOT
 

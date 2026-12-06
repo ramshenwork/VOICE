@@ -38,6 +38,8 @@ from agent.state import ConversationState
 from audio.output import pcm16_to_float
 from config import load_config
 from pipeline import Pipeline, setup_logging
+from lens.live import LiveRide
+from lens.rides import RideStore
 from server.auth import COOKIE, Auth
 from vad.detector import VADController, VADEvent
 
@@ -61,6 +63,9 @@ auth = Auth(password_hash=cfg.server.web_password_hash, password=cfg.server.web_
             secret=cfg.server.session_secret,
             secret_file=cfg.db_path().parent / "session_key",
             session_days=cfg.server.session_days)
+
+LENS_DIR = cfg.path(cfg.lens.folder)
+ride_store = RideStore(cfg.db_path(), LENS_DIR)
 
 # Reachable without logging in. Everything else needs a session.
 PUBLIC = {"/login", "/api/login", "/health", "/favicon.ico"}
@@ -328,6 +333,55 @@ async def ws_voice(ws: WebSocket):
             await ws.send_json({"type": "error", "message": str(exc)})
         except Exception:
             pass
+
+
+# --------------------------------------------------------------------------
+# Ride lens: phone (or helmet cam) streams frames, GPS and motion sensors
+# --------------------------------------------------------------------------
+@app.get("/lens")
+async def lens_page():
+    return FileResponse(WEB_DIR / "lens.html")
+
+
+@app.get("/api/rides")
+async def list_rides():
+    from tools.lens import _brief
+    return {"rides": [{**_brief(r), "summary": {k: v for k, v in r["summary"].items()
+                                                 if k != "launch_list"}}
+                      for r in ride_store.rides(30)]}
+
+
+@app.websocket("/ws/lens")
+async def ws_lens(ws: WebSocket):
+    if not same_origin(ws) or not auth.allowed(ws.cookies.get(COOKIE), direct_host(ws)):
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+    loop = asyncio.get_running_loop()
+    live = LiveRide(ride_store, LENS_DIR, cfg.lens.frame_every_s, cfg.lens.max_frames_per_ride)
+    logger.info("lens connected")
+    try:
+        while True:
+            message = await ws.receive()
+            if message.get("type") == "websocket.disconnect":
+                break
+            if message.get("bytes"):
+                await loop.run_in_executor(None, live.handle_frame, message["bytes"])
+                continue
+            if message.get("text"):
+                try:
+                    msg = json.loads(message["text"])
+                except json.JSONDecodeError:
+                    continue
+                reply = await loop.run_in_executor(None, live.handle_text, msg)
+                if reply:
+                    await ws.send_json(reply)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        if live.ride_id is not None:  # phone dropped mid-ride: keep what we have
+            await loop.run_in_executor(None, live.stop)
+        logger.info("lens disconnected")
 
 
 def _sentences(pl: Pipeline, text: str) -> list[str]:

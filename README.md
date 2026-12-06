@@ -49,6 +49,30 @@ model saw, what she said and how you reacted. Export it with
 `python -m training export`. To run her on an open model on this Mac (Qwen3 via
 MLX, no API key) and fine-tune it on your style, see `training/README.md`.
 
+### The ride lens
+
+Your phone, mounted on the bike, becomes Riya's eyes and sensors. Open
+`https://<your Mac>/lens`, choose the fuel level and tap **Start ride**. The
+page streams a camera frame every second, GPS and the motion sensor. Afterwards
+ask her:
+
+- "How was my ride?" gives distance, traffic stops, time stopped, 0–40 and
+  0–60 km/h, harsh acceleration and braking, road bumpiness and a smoothness score.
+- "Full tank vs empty?", "this week vs last?" and "am I different on Mondays?"
+  compare rides. She says when a gap is within the noise, and when the rides
+  aren't like-for-like (rushed commutes vs relaxed Sundays).
+- "Why is a full tank slower?" gives the physics with your bike's numbers: about
+  9 kg of fuel, about 3% less acceleration, about 0.08 s to 40 km/h.
+- "What's ahead?" makes the `look` tool describe the latest frame.
+
+She will never tell you a gap is safe to squeeze through.
+
+Phones only allow camera and GPS on **https**. The simplest route is Tailscale
+on the Mac and the phone: `tailscale serve https / http://127.0.0.1:8000`
+gives a private https address that only your devices can reach. Rides are
+stored locally (`data/lens/` and the database). `python -m lens.simulate`
+prints a simulated ride if you want to see the analysis without riding.
+
 ### Making her yours
 
 - **Profile:** copy `profile/profile.example.md` to `profile/profile.md` and fill it in. She reads it on every turn; edits apply instantly.

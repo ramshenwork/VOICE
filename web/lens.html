@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>R.I.Y.A. · Lens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chivo:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#101219; --panel:#181C25; --rule:#2A303C; --text:#DFE4EC;
+    --muted:#79839A; --signal:#E8A93C; --live:#5FCB8B; --alarm:#D2685C;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{min-height:100%}
+  body{
+    background:var(--ink); color:var(--text);
+    font-family:'Chivo',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+    -webkit-font-smoothing:antialiased; font-variant-numeric:tabular-nums;
+    padding:16px; padding-bottom:max(16px, env(safe-area-inset-bottom));
+  }
+  .wrap{max-width:560px; margin:0 auto; display:flex; flex-direction:column; gap:14px}
+  header{display:flex; justify-content:space-between; align-items:baseline}
+  .mark{font-weight:700; letter-spacing:.18em; font-size:13px; color:var(--signal)}
+  a{color:var(--muted); font-size:14px}
+  .video{position:relative; background:#000; border:1px solid var(--rule); aspect-ratio:4/3; overflow:hidden}
+  video{width:100%; height:100%; object-fit:cover; display:block}
+  .speed{position:absolute; left:12px; bottom:10px; font-size:44px; font-weight:300;
+         text-shadow:0 1px 6px rgba(0,0,0,.7)}
+  .speed small{font-size:15px; color:var(--muted)}
+  .rec{position:absolute; right:12px; top:10px; font-size:13px; font-weight:600;
+       display:none; align-items:center; gap:6px}
+  .rec.on{display:flex}
+  .rec i{width:9px; height:9px; border-radius:50%; background:var(--alarm)}
+  .row{display:flex; gap:10px}
+  label{font-size:13px; color:var(--muted); display:block; margin-bottom:6px}
+  select,input{width:100%; background:var(--panel); color:var(--text); font:inherit;
+       border:1px solid var(--rule); padding:11px 12px}
+  .row > div{flex:1; min-width:0}
+  button{width:100%; padding:15px; font:inherit; font-weight:600; font-size:17px;
+       background:var(--signal); color:var(--ink); border:0; cursor:pointer}
+  button.stop{background:var(--alarm); color:#fff}
+  .status{font-size:14px; color:var(--muted); min-height:20px}
+  .status.err{color:var(--alarm)}
+  .note{font-size:13px; color:var(--muted); border-left:2px solid var(--signal); padding:2px 10px}
+  .summary{background:var(--panel); border:1px solid var(--rule); padding:14px; display:none}
+  .summary h2{font-weight:400; font-size:17px; margin-bottom:10px}
+  .grid{display:grid; grid-template-columns:repeat(2,1fr); gap:10px 16px}
+  .grid div{font-size:13px; color:var(--muted)}
+  .grid b{display:block; font-size:20px; font-weight:400; color:var(--text)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><span class="mark">R.I.Y.A. · LENS</span><a href="/">back to Riya</a></header>
+
+  <div class="video">
+    <video id="cam" playsinline muted autoplay></video>
+    <div class="rec" id="rec"><i></i>REC</div>
+    <div class="speed"><span id="kmh">--</span> <small>km/h</small></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <label for="fuel">Fuel in tank</label>
+      <select id="fuel">
+        <option value="">Not sure</option><option value="full">Full</option>
+        <option value="half">Half</option><option value="low">Low</option>
+        <option value="empty">Near empty</option>
+      </select>
+    </div>
+    <div>
+      <label for="label">Ride name</label>
+      <input id="label" placeholder="e.g. office" maxlength="80">
+    </div>
+  </div>
+
+  <button id="go">Start ride</button>
+  <p class="status" id="status" role="status"></p>
+  <p class="note">Mount the phone firmly and leave it alone while riding. Riya records and
+    analyses afterwards; she will never tell you to squeeze through a gap or ride faster.</p>
+
+  <div class="summary" id="summary">
+    <h2>Ride summary</h2>
+    <div class="grid" id="grid"></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const FRAME_MS = 1000, SEND_MS = 1000, IMU_HZ = 25;
+let ws = null, riding = false, stream = null, wake = null;
+let gpsBuf = [], imuBuf = [], lastImu = 0, watchId = null, timers = [];
+
+function status(msg, err){ $('status').textContent = msg; $('status').className = 'status' + (err ? ' err' : ''); }
+
+async function openSocket(){
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws/lens`);
+  ws.binaryType = 'arraybuffer';
+  ws.onmessage = ev => {
+    const msg = JSON.parse(ev.data);
+    if(msg.type === 'started') status('Recording ride #' + msg.ride_id);
+    if(msg.type === 'live' && msg.kmh != null) $('kmh').textContent = Math.round(msg.kmh);
+    if(msg.type === 'summary') showSummary(msg.summary);
+    if(msg.type === 'error') status(msg.message, true);
+  };
+  ws.onclose = async () => {
+    if(!riding) return;
+    const r = await fetch('/api/me').catch(() => null);
+    if(r && r.status === 401){ location.replace('/login'); return; }
+    status('Connection lost. Ride saved up to here.', true);
+    stopLocal();
+  };
+  await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = fail; });
+}
+
+async function startSensors(){
+  // iOS asks for motion permission, and only from a tap.
+  if(typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission){
+    const p = await DeviceMotionEvent.requestPermission().catch(() => 'denied');
+    if(p !== 'granted') status('Motion sensor not allowed: bumps and harsh events will be skipped.', true);
+  }
+  window.addEventListener('devicemotion', onMotion);
+  watchId = navigator.geolocation.watchPosition(p => {
+    gpsBuf.push({t: p.timestamp / 1000, lat: p.coords.latitude, lon: p.coords.longitude,
+                 speed: p.coords.speed, acc: p.coords.accuracy, heading: p.coords.heading});
+    if(p.coords.speed != null) $('kmh').textContent = Math.round(p.coords.speed * 3.6);
+  }, e => status('GPS: ' + e.message, true), {enableHighAccuracy: true, maximumAge: 0, timeout: 20000});
+}
+
+function onMotion(e){
+  const now = performance.now();
+  if(now - lastImu < 1000 / IMU_HZ || !e.acceleration) return;
+  lastImu = now;
+  const a = e.acceleration;
+  if(a.x == null) return;
+  imuBuf.push({t: Date.now() / 1000, ax: +a.x.toFixed(3), ay: +a.y.toFixed(3), az: +a.z.toFixed(3)});
+}
+
+async function startCamera(){
+  stream = await navigator.mediaDevices.getUserMedia({
+    video: {facingMode: {ideal: 'environment'}, width: {ideal: 1280}, height: {ideal: 720}}, audio: false});
+  $('cam').srcObject = stream;
+  const canvas = document.createElement('canvas');
+  timers.push(setInterval(() => {
+    const v = $('cam');
+    if(!v.videoWidth || !ws || ws.readyState !== 1 || ws.bufferedAmount > 2e6) return;
+    canvas.width = 640; canvas.height = Math.round(640 * v.videoHeight / v.videoWidth);
+    canvas.getContext('2d').drawImage(v, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(b => b && b.arrayBuffer().then(buf => ws.send(buf)), 'image/jpeg', 0.6);
+  }, FRAME_MS));
+}
+
+function flush(){
+  if(!ws || ws.readyState !== 1 || (!gpsBuf.length && !imuBuf.length)) return;
+  ws.send(JSON.stringify({type: 'samples', gps: gpsBuf.splice(0), imu: imuBuf.splice(0)}));
+}
+
+async function start(){
+  $('go').disabled = true; $('summary').style.display = 'none';
+  status('Starting…');
+  try{
+    await openSocket();
+    await startSensors();
+    await startCamera().catch(() => status('Camera unavailable: recording GPS and motion only.', true));
+    wake = await navigator.wakeLock?.request('screen').catch(() => null);
+    ws.send(JSON.stringify({type: 'start', fuel: $('fuel').value, label: $('label').value}));
+    timers.push(setInterval(flush, SEND_MS));
+    riding = true;
+    $('rec').classList.add('on');
+    $('go').textContent = 'Stop ride'; $('go').className = 'stop';
+  }catch(err){
+    status('Could not start: ' + (err.message || 'is this page on https?'), true);
+    stopLocal();
+  }
+  $('go').disabled = false;
+}
+
+function stopLocal(){
+  riding = false;
+  timers.forEach(clearInterval); timers = [];
+  window.removeEventListener('devicemotion', onMotion);
+  if(watchId != null) navigator.geolocation.clearWatch(watchId);
+  stream?.getTracks().forEach(t => t.stop());
+  wake?.release?.();
+  $('rec').classList.remove('on');
+  $('go').textContent = 'Start ride'; $('go').className = '';
+}
+
+function stop(){
+  flush();
+  ws?.send(JSON.stringify({type: 'stop'}));
+  stopLocal();
+  status('Analysing…');
+}
+
+function showSummary(s){
+  if(!s || !s.ok){ status('Ride too short to analyse.'); return; }
+  status('Saved. Ask Riya: "how was my ride?"');
+  const cell = (k, v) => `<div>${k}<b>${v ?? '–'}</b></div>`;
+  $('grid').innerHTML = [
+    cell('Distance', s.distance_km + ' km'), cell('Time', s.duration_min + ' min'),
+    cell('Avg moving', s.avg_moving_kmh + ' km/h'), cell('Top speed', s.top_kmh + ' km/h'),
+    cell('0–40 km/h', s.to40_s ? s.to40_s + ' s' : null), cell('0–60 km/h', s.to60_s ? s.to60_s + ' s' : null),
+    cell('Stops', s.stops), cell('Stopped', Math.round(s.stopped_share * 100) + '%'),
+    cell('Harsh accel / brake', s.harsh_accel + ' / ' + s.harsh_brake), cell('Smoothness', s.smoothness),
+  ].join('');
+  $('summary').style.display = 'block';
+}
+
+$('go').onclick = () => riding ? stop() : start();
+if(!window.isSecureContext) status('Open this page over https, or the phone will block the camera and GPS.', true);
+</script>
+</body>
+</html>

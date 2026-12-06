@@ -29,6 +29,8 @@ from stt.engine import STTEngine
 from tools.base import ToolRegistry
 from tools.brain import CalculatorTool, DatesTool, KnowledgeTool, ThinkTool
 from tools.insights import InsightsTool
+from tools.lens import LookTool, RidesTool
+from lens import RideStore
 from training import TrainingCollector
 from tools.memory import MemoryTool, NotesTool, PreferencesTool
 from tools.personal_data import LogExpenseTool, PersonalDataTool
@@ -67,6 +69,8 @@ class Pipeline:
                          if self.cfg.brain.insights_enabled else None)
         self.collector = (TrainingCollector(self.cfg.db_path())
                           if self.cfg.brain.training_collect else None)
+        self.lens_dir = self.cfg.path(self.cfg.lens.folder)
+        self.rides = RideStore(self.cfg.db_path(), self.lens_dir)
         expenses = PersonalDataTool(self.cfg.tools, self.cfg.db_path())
         self.registry = ToolRegistry([
             WeatherTool(self.cfg.tools),
@@ -81,6 +85,8 @@ class Pipeline:
             ThinkTool(self.cfg.llm, self.cfg.brain.reasoning_model, context=self.user_context,
                       max_tokens=self.cfg.brain.reasoning_max_tokens),
             *([InsightsTool(self.insights)] if self.insights else []),
+            RidesTool(self.rides, self.cfg.lens),
+            LookTool(self.lens_dir, self.cfg.llm, self.cfg.lens.vision_model),
         ])
         self.state = ConversationState()
         self.agent = self.make_agent(self.state, restore=True)
