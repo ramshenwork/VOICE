@@ -115,3 +115,23 @@ print("ok")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                          timeout=120)
     assert out.stdout.strip().endswith("ok"), out.stderr[-2000:]
+
+
+def test_server_starts_even_without_a_key(tmp_path):
+    code = f"""
+import sys
+for m in ("torch", "faster_whisper", "kokoro", "silero_vad"):
+    sys.modules[m] = None
+import os
+os.environ.update(VAD_ENGINE="energy", STT_ENGINE="openai", TTS_ENGINE="openai",
+                  LLM_PROVIDER="openai", LLM_API_KEY="", OPENAI_API_KEY="",
+                  DATABASE_PATH="{tmp_path}/a.db", LENS_DIR="{tmp_path}/lens")
+import dotenv; dotenv.load_dotenv = lambda *a, **k: False
+from config import load_config
+from pipeline import Pipeline
+Pipeline(load_config()).warmup()
+print("ok")
+"""
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                         timeout=120)
+    assert out.stdout.strip().endswith("ok"), out.stderr[-2000:]

@@ -142,8 +142,13 @@ class Pipeline:
         t0 = time.perf_counter()
         logger.info("loading models...")
         self.vad.load()
-        self.stt.load()
-        self.tts.load()
+        # A missing cloud key must not stop the server from starting: the page
+        # and login still work, and the error says what to set.
+        for name, part in (("stt", self.stt), ("tts", self.tts)):
+            try:
+                part.load()
+            except Exception as exc:
+                logger.error("%s not ready: %s", name, exc)
         try:
             self.agent.load()
         except Exception as exc:
