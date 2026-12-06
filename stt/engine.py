@@ -51,8 +51,17 @@ class STTEngine:
         self.cfg = config
         self._model = None
 
+    @property
+    def cloud(self) -> bool:
+        return getattr(self.cfg, "engine", "local").lower() == "openai"
+
     def load(self) -> None:
         if self._model is not None:
+            return
+        if self.cloud:
+            from audio.cloud import openai_client
+            self._model = openai_client()
+            logger.info("stt: OpenAI speech API (%s)", self.cfg.model)
             return
         try:
             from faster_whisper import WhisperModel
@@ -99,6 +108,9 @@ class STTEngine:
         if self._model is None:
             self.load()
 
+        if self.cloud:
+            return self._transcribe_cloud(audio, sample_rate, duration)
+
         t0 = time.perf_counter()
         try:
             segments, info = self._model.transcribe(
@@ -134,3 +146,23 @@ class STTEngine:
             no_speech_prob=(sum(no_speech) / len(no_speech)) if no_speech else None,
             metadata={"model": self.cfg.model, "segments": len(parts)},
         )
+
+    def _transcribe_cloud(self, audio: np.ndarray, sample_rate: int,
+                          duration: float) -> Transcription:
+        from audio.cloud import wav_bytes
+        t0 = time.perf_counter()
+        kwargs = {"model": self.cfg.model, "file": ("speech.wav", wav_bytes(audio, sample_rate))}
+        if self.cfg.language:
+            kwargs["language"] = self.cfg.language
+        if self.cfg.prompt:
+            kwargs["prompt"] = self.cfg.prompt
+        try:
+            out = self._model.audio.transcriptions.create(**kwargs)
+        except Exception as exc:
+            raise STTError(f"Cloud transcription failed: {str(exc)[:200]}") from exc
+        text = (getattr(out, "text", "") or "").strip()
+        latency = time.perf_counter() - t0
+        logger.info("stt (cloud): %.2fs audio -> %.2fs -> %r", duration, latency, text)
+        return Transcription(text=text, language=self.cfg.language or "", duration_s=duration,
+                             latency_s=latency, metadata={"model": self.cfg.model,
+                                                          "engine": "openai"})

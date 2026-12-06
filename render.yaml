@@ -1,5 +1,7 @@
 # Riya on Render, as a Blueprint (Dashboard -> New -> Blueprint, pick this repo).
 #
+# Costs about $7/month (Starter) + $0.25 for the disk, plus OpenAI usage.
+#
 # Before she can answer, set in the service's Environment page:
 #   LLM_API_KEY        your OpenAI key
 #   WEB_PASSWORD_HASH  output of `python -m server.auth` (without it the site refuses everyone)
@@ -10,8 +12,10 @@ services:
     name: riya
     runtime: python
     region: singapore       # closest to Hyderabad
-    plan: standard          # 2 GB; free/starter OOM with Whisper + Kokoro + torch
-    buildCommand: pip install -r requirements-server.txt
+    plan: starter           # 512 MB: speech runs on OpenAI's APIs, nothing heavy in RAM.
+                            # For on-server Whisper + Kokoro use plan: standard and
+                            # requirements-server.txt, and drop the *_ENGINE lines below.
+    buildCommand: pip install -r requirements-cloud.txt
     startCommand: uvicorn server.app:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     disk:                   # Render's filesystem is wiped on every deploy; her memory lives here
@@ -41,12 +45,16 @@ services:
         value: /var/data/lens
       - key: PROFILE_PATH
         value: /etc/secrets/profile.md
+      - key: VAD_ENGINE
+        value: energy        # no torch
+      - key: STT_ENGINE
+        value: openai
       - key: STT_MODEL
-        value: tiny.en       # bigger models are too slow on shared CPU
-      - key: STT_COMPUTE_TYPE
-        value: int8
+        value: gpt-4o-mini-transcribe
       - key: TTS_ENGINE
-        value: kokoro
+        value: openai
+      - key: TTS_OPENAI_VOICE
+        value: nova
       - key: DEFAULT_LOCATION
         value: Hyderabad
       - key: TIMEZONE

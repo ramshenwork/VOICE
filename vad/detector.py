@@ -82,6 +82,9 @@ class VADResult:
 class SileroVAD:
     """Thin wrapper over the Silero VAD neural model. Frame in, probability out."""
 
+    def for_connection(self) -> "SileroVAD":
+        return self  # stateless enough to share; reset() runs per utterance
+
     def __init__(self, sample_rate: int = 16000):
         self.sample_rate = sample_rate
         self.frame_size = SILERO_FRAME_16K if sample_rate == 16000 else SILERO_FRAME_8K
@@ -121,6 +124,45 @@ class SileroVAD:
             return float(self._model(tensor, self.sample_rate).item())
 
 
+class EnergyVAD:
+    """
+    Loudness-based speech detection with an adaptive noise floor. No torch, so
+    it fits a small cloud server. Good enough for a phone or laptop mic held
+    close; worse than Silero in a noisy room (fans and traffic read as speech
+    if they are loud). Same interface as SileroVAD.
+    """
+
+    def __init__(self, sample_rate: int = 16000):
+        self.sample_rate = sample_rate
+        self.frame_size = SILERO_FRAME_16K if sample_rate == 16000 else SILERO_FRAME_8K
+        self.reset()
+
+    def load(self) -> None:
+        logger.info("energy vad ready (frame=%d @ %d Hz)", self.frame_size, self.sample_rate)
+
+    def reset(self) -> None:
+        self._floor_db = -60.0
+        self._frames = 0
+
+    def for_connection(self) -> "EnergyVAD":
+        return EnergyVAD(self.sample_rate)  # the noise floor is per microphone
+
+    def probability(self, frame: np.ndarray) -> float:
+        frame = np.asarray(frame, np.float32)
+        rms = float(np.sqrt(np.mean(frame * frame))) if frame.size else 0.0
+        db = 20.0 * np.log10(max(rms, 1e-6))
+        # Track the floor fast downwards, slowly upwards, so speech doesn't
+        # drag it up but a fan switching on eventually does.
+        self._frames += 1
+        rate = 0.3 if db < self._floor_db else (0.05 if self._frames < 30 else 0.005)
+        self._floor_db += rate * (db - self._floor_db)
+        above = db - max(self._floor_db, -70.0)
+        # ~10 dB over the floor -> 0.5, ~16 dB -> 0.9; very quiet audio is never speech
+        if db < -50.0:
+            return 0.0
+        return float(1.0 / (1.0 + np.exp(-(above - 10.0) / 2.5)))
+
+
 class VADController:
     """
     The state machine. Feed it audio chunks of any size; it re-frames them to
@@ -130,7 +172,10 @@ class VADController:
     def __init__(self, config, sample_rate: int = 16000, model: Optional[SileroVAD] = None):
         self.cfg = config
         self.sample_rate = sample_rate
-        self.model = model or SileroVAD(sample_rate)
+        if model is None:
+            engine = getattr(config, "engine", "silero").lower()
+            model = EnergyVAD(sample_rate) if engine == "energy" else SileroVAD(sample_rate)
+        self.model = model
 
         self.state = VADState.IDLE
         self._frame_size = self.model.frame_size

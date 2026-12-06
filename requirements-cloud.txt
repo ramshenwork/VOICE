@@ -1,0 +1,13 @@
+# Smallest server: speech and voice via OpenAI's APIs, no torch/Whisper/Kokoro.
+# Fits Render's Starter plan (512 MB). Use with STT_ENGINE=openai,
+# TTS_ENGINE=openai, VAD_ENGINE=energy (see render.yaml).
+numpy>=1.26,<2.2
+openai>=1.55.0
+anthropic>=0.40.0
+httpx>=0.27
+fastapi>=0.115
+uvicorn[standard]>=0.32
+pydantic>=2.9
+websockets>=13.0
+python-dotenv>=1.0
+tzdata>=2024.1

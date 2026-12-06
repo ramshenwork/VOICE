@@ -76,6 +76,9 @@ class VADConfig:
     pre_speech_pad_ms: int = field(default_factory=lambda: _i("VAD_PRE_SPEECH_PAD_MS", 300))
     post_speech_pad_ms: int = field(default_factory=lambda: _i("VAD_POST_SPEECH_PAD_MS", 200))
     max_utterance_ms: int = field(default_factory=lambda: _i("VAD_MAX_UTTERANCE_MS", 20000))
+    # silero = neural model (needs torch); energy = loudness-based, no torch,
+    # for small cloud servers where the browser mic is close and clean.
+    engine: str = field(default_factory=lambda: _s("VAD_ENGINE", "silero"))
 
 
 # --------------------------------------------------------------------------
@@ -92,6 +95,10 @@ class STTConfig:
     min_audio_ms: int = field(default_factory=lambda: _i("STT_MIN_AUDIO_MS", 300))
     # Vocabulary hint for the recogniser: names and words it should expect.
     prompt: str = field(default_factory=lambda: _s("STT_PROMPT", "Hey Riya."))
+    # local = faster-whisper on this machine; openai = OpenAI's speech API
+    # (no model in RAM, fits a small server). STT_MODEL then names the API
+    # model, e.g. gpt-4o-mini-transcribe.
+    engine: str = field(default_factory=lambda: _s("STT_ENGINE", "local"))
 
 
 # --------------------------------------------------------------------------
@@ -115,6 +122,13 @@ class TTSConfig:
     clone_exaggeration: float = field(default_factory=lambda: _f("TTS_CLONE_EXAGGERATION", 0.5))
     # standard model only: lower = slower, more deliberate pacing
     clone_cfg_weight: float = field(default_factory=lambda: _f("TTS_CLONE_CFG_WEIGHT", 0.5))
+    # TTS_ENGINE=openai: OpenAI's speech API, no model in RAM.
+    openai_model: str = field(default_factory=lambda: _s("TTS_OPENAI_MODEL", "gpt-4o-mini-tts"))
+    openai_voice: str = field(default_factory=lambda: _s("TTS_OPENAI_VOICE", "nova"))
+    openai_instructions: str = field(default_factory=lambda: _s(
+        "TTS_OPENAI_INSTRUCTIONS",
+        "Warm, relaxed young woman talking to a close friend. Natural pace, light "
+        "Indian English warmth, never robotic or announcer-like."))
 
 
 # --------------------------------------------------------------------------

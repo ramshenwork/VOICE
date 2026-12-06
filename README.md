@@ -419,14 +419,25 @@ git init && git add . && git commit -m "voice agent"
 # set LLM_API_KEY in the dashboard
 ```
 
-**Read this before you do:**
+`render.yaml` deploys the **slim cloud mode** on Starter (about $7/month plus
+$0.25 for a 1 GB disk, plus OpenAI usage):
 
-- **Free and Starter tiers will run out of memory.** torch + Whisper + Kokoro
-  is roughly 1.5–2 GB resident. Use Standard or larger.
-- **`render.yaml` sets `STT_MODEL=tiny.en`** on purpose. Shared vCPUs are far
-  slower than your M4; `base.en` there feels sluggish.
-- **Cold starts are brutal.** First request after a spin-down downloads and
-  loads models — 60 s or more. Don't put a spin-down plan behind a demo.
+- **No torch on the server.** Listening uses a loudness detector
+  (`VAD_ENGINE=energy`). Transcription is `gpt-4o-mini-transcribe` and her voice
+  is `gpt-4o-mini-tts` (`STT_ENGINE` / `TTS_ENGINE=openai`). One OpenAI key
+  covers chat, speech and vision.
+- **Her memory lives on the disk** at `/var/data`. Without it, Render wipes
+  the database on every deploy.
+- **Your profile** goes in Environment → Secret Files as `profile.md`. It is
+  never committed.
+- The loudness detector is fine for a phone or laptop mic held close. In a
+  loud room, Silero is better.
+
+To run Whisper and Kokoro on the server instead, use plan `standard` (2 GB) with
+`requirements-server.txt`, and remove the `*_ENGINE` lines. Free and Starter
+run out of memory with torch. Shared CPUs are slow, so use `STT_MODEL=tiny.en`,
+and expect cold starts of 60 s or more while models load.
+
 - **The browser needs HTTPS for microphone access.** Render provides it;
   `localhost` is also exempt. Plain HTTP on a LAN IP will silently fail.
 - **`requirements-server.txt`** omits `sounddevice`, because there's no

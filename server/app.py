@@ -261,7 +261,7 @@ async def ws_voice(ws: WebSocket):
 
     loop = asyncio.get_running_loop()
     # Per-connection state. Models are shared; state is not.
-    vad = VADController(cfg.vad, cfg.audio.sample_rate, model=pipeline.vad.model)
+    vad = VADController(cfg.vad, cfg.audio.sample_rate, model=pipeline.vad.model.for_connection())
     state = ConversationState()
     agent = pipeline.make_agent(state)
     agent.load()

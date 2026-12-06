@@ -200,10 +200,11 @@ class TTSEngine:
         self._pipeline = None
         self._backend = ""
         self._clone: CloneVoice | None = None
+        self._openai = None
         self._root = root or Path(__file__).resolve().parent.parent
 
     def load(self) -> None:
-        if self._pipeline is not None or self._backend in ("system", "clone"):
+        if self._pipeline is not None or self._backend in ("system", "clone", "openai"):
             return
         if self.cfg.engine.lower() == "clone":
             try:
@@ -214,6 +215,14 @@ class TTSEngine:
                 return
             except Exception as exc:
                 logger.warning("cloned voice unavailable (%s); using kokoro", exc)
+        if self.cfg.engine.lower() == "openai":
+            from audio.cloud import openai_client
+            self._openai = openai_client()
+            self._backend = "openai"
+            self.sample_rate = 24000  # the API's raw PCM is 24 kHz 16-bit mono
+            logger.info("tts backend: OpenAI %s voice=%s", self.cfg.openai_model,
+                        self.cfg.openai_voice)
+            return
         if self.cfg.engine.lower() == "system":
             self._backend = "system"
             self.sample_rate = 22050
@@ -253,6 +262,8 @@ class TTSEngine:
     def _synth_one(self, text: str) -> np.ndarray | None:
         if self._backend == "clone":
             return self._clone.speak(text)
+        if self._backend == "openai":
+            return self._openai_speak(text)
         if self._backend == "kokoro":
             try:
                 out = []
@@ -266,6 +277,20 @@ class TTSEngine:
                 logger.error("kokoro synthesis failed: %s", exc)
                 return None
         return self._system_say(text)
+
+    def _openai_speak(self, text: str) -> np.ndarray | None:
+        kwargs = {"model": self.cfg.openai_model, "voice": self.cfg.openai_voice,
+                  "input": text, "response_format": "pcm", "speed": self.cfg.speed}
+        if self.cfg.openai_instructions and "tts-1" not in self.cfg.openai_model:
+            kwargs["instructions"] = self.cfg.openai_instructions
+        try:
+            out = self._openai.audio.speech.create(**kwargs)
+            raw = out.content if hasattr(out, "content") else out.read()
+        except Exception as exc:
+            logger.error("OpenAI speech failed: %s", str(exc)[:200])
+            return None
+        raw = raw[: len(raw) // 2 * 2]
+        return np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
 
     def _system_say(self, text: str) -> np.ndarray | None:
         """macOS `say`. Present so the pipeline is testable before Kokoro's
